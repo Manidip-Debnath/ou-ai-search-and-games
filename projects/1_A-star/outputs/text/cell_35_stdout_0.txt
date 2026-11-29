@@ -1,0 +1,1 @@
+Solution cost (lower is better; A* and UCS are optimal):

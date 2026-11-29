@@ -1,0 +1,7 @@
+Collecting python-igraph
+  Downloading python_igraph-1.0.0-py3-none-any.whl.metadata (3.1 kB)
+Requirement already satisfied: igraph==1.0.0 in C:\Users\manid\AppData\Local\Programs\Python\Python313\Lib\site-packages (from python-igraph) (1.0.0)
+Requirement already satisfied: texttable>=1.6.2 in C:\Users\manid\AppData\Local\Programs\Python\Python313\Lib\site-packages (from igraph==1.0.0->python-igraph) (1.7.0)
+Downloading python_igraph-1.0.0-py3-none-any.whl (9.2 kB)
+Installing collected packages: python-igraph
+Successfully installed python-igraph-1.0.0

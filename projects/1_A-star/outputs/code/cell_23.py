@@ -1,0 +1,5 @@
+romania = Map(edges, vertices)
+r1 = RouteProblem('A', 'B', map=romania)
+r2 = RouteProblem('N', 'L', map=romania)
+r3 = RouteProblem('E', 'T', map=romania)
+r4 = RouteProblem('O', 'M', map=romania)

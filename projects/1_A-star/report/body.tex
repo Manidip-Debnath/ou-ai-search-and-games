@@ -1,0 +1,442 @@
+\begin{IEEEabstract}
+This report documents, explains and evaluates the first notebook of Assignment~3: an implementation of \Astar\ search for route finding on a 20-city road map. The single graded line, \texttt{return best\_first\_search(problem, f=lambda n: g(n) + h(n))}, turns the provided best-first search skeleton into \Astar. We solve the four required problems $r_1,\dots,r_4$, obtaining optimal route costs of 418, 910, 805 and 445 while expanding only 5, 14, 13 and 8 nodes (uniform-cost search needs 12, 18, 19 and 11). We then go beyond the assignment: we instrument the search, compare six best-first variants, sweep the weight of weighted \Astar, visualise the order in which nodes are expanded, verify by exhaustive computation that the straight-line heuristic is admissible and consistent on this map (0 violations of either property), and show experimentally what happens when the heuristic is deliberately inflated. Every output of the executed notebook (printed text, tables and figures) is reproduced in this report and explained, and the complete code of every cell is listed in the appendix.
+\end{IEEEabstract}
+\IEEEkeywords{A* search, best-first search, weighted A*, admissible heuristic, consistent heuristic, route finding, uniform-cost search, Dijkstra}
+
+%==============================================================
+\section{Introduction}
+Route finding is the canonical application of heuristic graph search. Given a road network, a start city and a goal city, the task is to return the cheapest sequence of roads. Uninformed algorithms such as uniform-cost search (UCS) are guaranteed to find the cheapest route, but they expand cities in every direction around the start. Greedy best-first search is fast but can return poor routes. \Astar\ combines the two ideas: it orders the frontier by $f(n)=g(n)+h(n)$, the cost already paid plus an estimate of the cost still to pay, and it is optimal whenever the estimate never over-states the true remaining cost.
+
+\subsection{Assignment requirements}
+The notebook \texttt{A-star\_Debnath.ipynb} (Part~1 of Assignment~3, author: Manidip Debnath, Oakland University) has one graded blank worth 10 points: the body of \texttt{astar\_search}. In addition the task statement asks to \emph{use \Astar\ or weighted \Astar\ to find the best solutions to $r_1,r_2,r_3,r_4$}. The provided notebook contained solution cells only for $r_1$ and $r_3$; our notebook solves all four and visualises the results.
+
+\subsection{Contributions}
+\begin{enumerate}[leftmargin=*,itemsep=0pt,topsep=2pt]
+\item The graded one-line implementation of \texttt{astar\_search}, kept inside the unchanged provided scaffolding (Section~\ref{sec:impl}).
+\item Optimal routes for $r_1$--$r_4$ with per-road costs and drawings (Section~\ref{sec:solutions}).
+\item An instrumented comparison of UCS, Greedy, \Astar\ and weighted \Astar\ ($w\in\{1.4,2,5\}$) in terms of cost, expanded nodes, generated nodes and peak frontier (Section~\ref{sec:compare}).
+\item A weight sweep $w\in[0,8]$ and a visualisation of the expansion order (Sections~\ref{sec:sweep} and~\ref{sec:order}).
+\item A computational proof that the heuristic is admissible and consistent on this graph, and an experiment with inadmissible heuristics (Sections~\ref{sec:heur} and~\ref{sec:inadm}).
+\item A full inventory of all cells, code and outputs (Appendices).
+\end{enumerate}
+
+\subsection{Organisation}
+Section~\ref{sec:bg} gives the theory. Section~\ref{sec:domain} describes the road map and the \texttt{RouteProblem}. Section~\ref{sec:impl} explains the code, cell by cell. Sections~\ref{sec:solutions}--\ref{sec:selftests} present and interpret every output. Section~\ref{sec:disc} discusses implications and limitations, and Section~\ref{sec:concl} concludes.
+
+%==============================================================
+\section{Background}\label{sec:bg}
+\subsection{State-space search}
+A search problem is a tuple (initial state, \texttt{actions}, \texttt{result}, \texttt{is\_goal}, \texttt{action\_cost}). A \emph{node} $n$ stores a state, a parent pointer, the action that produced it and $g(n)$, the cost of the path from the root. A \emph{solution} is a goal node; following parent pointers gives the path. In route finding a state is a city and an action is a neighbouring city.
+
+\subsection{Best-first search}
+Best-first search keeps a priority queue (the \emph{frontier}) ordered by an evaluation function $f(n)$. It repeatedly pops the node with the smallest $f$, returns it if it is a goal, and otherwise pushes its children. A table \texttt{reached} remembers the cheapest known node for each state; a child is pushed only if its state is new or if it reached the state more cheaply than before. Different evaluation functions give different algorithms (Table~\ref{tab:fn}).
+
+\begin{table}[t]
+\centering\caption{Evaluation functions used in the notebook}\label{tab:fn}
+\footnotesize
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Algorithm} & $f(n)$ & \textbf{Guarantee}\\\midrule
+UCS (Dijkstra) & $g(n)$ & optimal\\
+Greedy best-first & $h(n)$ & none\\
+\Astar & $g(n)+h(n)$ & optimal if $h$ admissible\\
+Weighted \Astar & $g(n)+w\,h(n)$, $w>1$ & cost $\le w\cdot C^{*}$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{lstlisting}[language={},numbers=none,caption={Best-first search in pseudocode (cell 11)},captionpos=b]
+BEST-FIRST-SEARCH(problem, f):
+  node <- NODE(problem.initial)
+  frontier <- priority queue ordered by f, {node}
+  reached <- {problem.initial : node}
+  while frontier is not empty:
+    node <- POP(frontier)             # smallest f
+    if IS-GOAL(node.state): return node
+    for child in EXPAND(problem, node):
+      s <- child.state
+      if s not in reached or
+         child.path_cost < reached[s].path_cost:
+        reached[s] <- child; ADD(frontier, child)
+  return failure
+\end{lstlisting}
+Every pop costs $O(\log |F|)$ on the binary heap, where $|F|$ is the frontier size, and every expansion creates at most $\deg(n)$ children, so the running time is $O\big((E_x\,\bar d)\log |F|\big)$ for $E_x$ expanded nodes of average degree $\bar d$. With $E_x\le 19$ and $\bar d\approx 2.3$ the cost of every run in this notebook is negligible, which is why we use the number of expanded nodes, not seconds, as the cost measure.
+
+\subsection{Admissibility and consistency}
+\begin{definition}
+Let $h^{*}(n)$ be the true cheapest cost from $n$ to the goal. A heuristic is \emph{admissible} if $h(n)\le h^{*}(n)$ for all $n$, and \emph{consistent} if $h(n)\le c(n,n')+h(n')$ for every edge $n\to n'$ and $h(\text{goal})=0$.
+\end{definition}
+Consistency is the triangle inequality and implies admissibility. The straight-line distance is both on any map whose road lengths are at least the Euclidean distance between the endpoints, because no road can be shorter than the straight segment.
+
+\begin{theorem}[Optimality of \Astar]
+If $h$ is admissible, graph-search \Astar\ with re-opening (as in \texttt{best\_first\_search}) returns an optimal solution.
+\end{theorem}
+\begin{proof}[Proof sketch]
+Suppose a suboptimal goal $G_2$ with $g(G_2)>C^{*}$ is popped before an optimal goal is. Some node $n$ on an optimal path is on the frontier at that moment, and $f(n)=g(n)+h(n)\le g(n)+h^{*}(n)=C^{*}<g(G_2)=f(G_2)$. So $n$ would have been popped before $G_2$, a contradiction. Re-opening a state when a cheaper path is found guarantees that $g(n)$ is the optimal value on the optimal path.\hfill$\blacksquare$
+\end{proof}
+With a consistent heuristic, $f$ is non-decreasing along any path, so the first time a state is popped its $g$-value is already optimal and the state never needs to be re-opened.
+
+\subsection{Weighted \Astar}
+Replacing $h$ by $w\,h$ with $w\ge 1$ makes the search greedier. If $h$ is admissible then every returned solution satisfies $C\le w\,C^{*}$: the same argument as above gives $f_w(n)=g(n)+w\,h(n)\le w\,(g(n)+h^{*}(n))=w\,C^{*}$ for $n$ on an optimal path. Two special cases are worth remembering: $w=0$ is UCS and $w\to\infty$ approaches greedy best-first search.
+
+%==============================================================
+\section{Problem Domain and Data}\label{sec:domain}
+\subsection{The road map}
+The map has $|V|=20$ cities with $(x,y)$ coordinates and $|E|=23$ undirected roads (Tables~\ref{tab:vert} and~\ref{tab:edge}). The notebook confirms this with the printed line \texttt{20 cities, 23 roads} (cell~20).
+
+\begin{table}[t]
+\centering\caption{City coordinates (cell 18)}\label{tab:vert}
+\footnotesize\input{tables/vertices}
+\end{table}
+\begin{table}[t]
+\centering\caption{Road lengths (cell 18)}\label{tab:edge}
+\footnotesize\input{tables/edges}
+\end{table}
+
+Cell~18 builds an \texttt{igraph} graph from the provided data and cell~19 draws it (Fig.~\ref{fig:igraph}). Note that \texttt{igraph} places $y=0$ at the bottom of the plot, so the picture is a vertical mirror image of our own matplotlib map in Fig.~\ref{fig:map}, which uses the convention that $(0,0)$ is top-left. Cell~21 defines \texttt{plot\_map}, a labelled map with road lengths. For plotting it first removes duplicate directions, because \texttt{Map} (below) adds reverse links to the dictionary of roads.
+
+\begin{figure}[t]
+\centering\includegraphics[width=\columnwidth]{cell_19_fig_0.png}
+\caption{Output of cell 19: the provided \texttt{igraph} drawing of the road network (vertically mirrored relative to Fig.~\ref{fig:map}).}\label{fig:igraph}
+\end{figure}
+\begin{figure}[t]
+\centering\includegraphics[width=\columnwidth]{cell_21_fig_0.png}
+\caption{Output of cell 21: the road map drawn with matplotlib; numbers are road lengths.}\label{fig:map}
+\end{figure}
+
+\subsection{\texttt{Map} and \texttt{RouteProblem}}
+\texttt{Map(links, locations)} stores road lengths in \texttt{distances}, builds \texttt{neighbors} with \texttt{multimap}, and, for undirected maps, adds the reverse link $(v_2,v_1)$ for every $(v_1,v_2)$. A property of the provided code, which we keep unchanged, is that the reverse links are inserted into the \emph{dictionary passed in}; after \texttt{romania = Map(edges, vertices)} the global \texttt{edges} therefore holds 46 entries (both directions). This is why the provided cost cells can look up \texttt{edges[(a,b)]} for either direction of a road.
+
+\texttt{RouteProblem} subclasses \texttt{Problem}: \texttt{actions(state)} returns the neighbouring cities, \texttt{result} moves to the chosen neighbour, \texttt{action\_cost} reads the road length, and the heuristic is the straight-line distance
+\[
+h(n)=\sqrt{(x_n-x_{g})^2+(y_n-y_{g})^2}.
+\]
+The four required problems are $r_1\colon A\!\to\!B$, $r_2\colon N\!\to\!L$, $r_3\colon E\!\to\!T$, $r_4\colon O\!\to\!M$ (cell~23).
+
+%==============================================================
+\section{Implementation}\label{sec:impl}
+\subsection{Provided scaffolding (cells 2--8)}
+Cell~2 imports the libraries (the provided imports plus \texttt{numpy} and \texttt{pandas}, used by our analysis cells) and sets display options. \texttt{Problem} (cell~4) is the abstract base class with default heuristic $0$ and unit action cost. \texttt{Node} (cell~6) stores \texttt{state}, \texttt{parent}, \texttt{action}, \texttt{path\_cost}; its \texttt{expand} generator creates the children of a node, \texttt{path\_actions} and \texttt{path\_states} rebuild the solution by walking parent links, and \texttt{failure}/\texttt{cutoff} are sentinel nodes with infinite cost. \texttt{PriorityQueue} (cell~8) is a binary heap of $(\text{key},\text{item})$ pairs with \texttt{add}, \texttt{pop} and \texttt{top}.
+
+\subsection{Best-first search and the graded line (cell 11)}
+\begin{lstlisting}
+def best_first_search(problem, f):
+    node = Node(problem.initial)
+    frontier = PriorityQueue([node], key=f)
+    reached = {problem.initial: node}
+    while frontier:
+        node = frontier.pop()
+        if problem.is_goal(node.state): return node
+        for child in expand(problem, node):
+            s = child.state
+            if s not in reached or \
+               child.path_cost < reached[s].path_cost:
+                reached[s] = child
+                frontier.add(child)
+    return failure
+
+def astar_search(problem, h=None):
+    h = h or problem.h
+    return best_first_search(problem,
+        f=lambda n: g(n) + h(n))     # <-- graded line
+\end{lstlisting}
+The graded line passes the priority $f(n)=g(n)+h(n)$ to \texttt{best\_first\_search}. The \texttt{lambda} captures the heuristic \texttt{h}, so a user-supplied heuristic can be given as \texttt{astar\_search(problem, h=my\_h)}; by default the problem's own straight-line heuristic is used. The weighted variant in the same cell, \texttt{weighted\_astar\_search}, differs only by the factor \texttt{weight} in front of \texttt{h(n)}; this is the hint the assignment gives for the blank. The \texttt{reached} table implements the re-opening rule discussed in Section~\ref{sec:bg}.
+
+\subsection{Domain code (cells 14--15)}
+\begin{lstlisting}
+class RouteProblem(Problem):
+    def actions(self, state):
+        return self.map.neighbors[state]
+    def result(self, state, action):
+        return action if action in self.map.neighbors[state] \
+               else state
+    def action_cost(self, s, action, s1):
+        return self.map.distances[s, s1]
+    def h(self, node):          # straight-line distance
+        locs = self.map.locations
+        return straight_line_distance(locs[node.state],
+                                      locs[self.goal])
+\end{lstlisting}
+\texttt{actions} returns the cities adjacent to \texttt{state}, so the branching factor of a node equals its degree in the road graph. \texttt{result} makes the transition deterministic. The cost of a step is the length of the road between the two cities, and \texttt{h} is the Euclidean distance between the node's city and the goal, computed from the coordinates stored in the map. The \texttt{Map} constructor builds \texttt{neighbors} from the keys of \texttt{distances}, which is why the reverse links added for undirected maps are essential: without them a city could not be left through a road that was only listed in the other direction.
+
+\subsection{Analysis helpers added in the notebook}
+\begin{itemize}[leftmargin=*,itemsep=0pt,topsep=2pt]
+\item \texttt{solution\_report} (cell~25) converts a goal node to (path, per-road costs, total).
+\item \texttt{best\_first\_search\_stats} (cell~33) is \texttt{best\_first\_search} plus three counters: \emph{expanded} (nodes popped and expanded), \emph{generated} (children created, root included) and \emph{max\_frontier} (peak queue size, a proxy for memory).
+\item \texttt{expanded\_states} / \texttt{plot\_expansion} (cell~40) record and draw the order of expansion.
+\item \texttt{dijkstra\_all} (cell~42) computes the exact shortest distance $h^{*}$ from every city to a given goal, used for the heuristic proofs and as an independent oracle in the self-tests.
+\end{itemize}
+
+%==============================================================
+\section{Solutions to $r_1$--$r_4$}\label{sec:solutions}
+\subsection{The two provided solution cells}
+Cell~26 solves $r_1$ with \Astar. Its output is
+\begin{outbox}
+['A', 'S', 'R', 'P', 'B']
+[140, 80, 97, 101]
+418
+\end{outbox}
+Cell~27 solves $r_3$ with weighted \Astar\ ($w=2$):
+\begin{outbox}
+['E','H','U','B','P','R','S','A','T']
+[86, 98, 85, 101, 97, 80, 140, 118]
+805
+\end{outbox}
+Both agree with the reference outputs of the provided notebook. Note that weighted \Astar\ with $w=2$ happens to return the optimal cost 805 for $r_3$ (the guarantee is only $\le 1610$).
+
+\subsection{All four problems with \Astar}
+Cell~29 prints the optimal route of every problem (Table~\ref{tab:routes}); the full printed output is reproduced in Appendix~C.
+\begin{table}[t]
+\centering\caption{Optimal \Astar\ routes (output of cell 29)}\label{tab:routes}
+\scriptsize
+\begin{tabular}{@{}llp{3.9cm}r@{}}
+\toprule
+\textbf{Problem} & \textbf{Route} & \textbf{Road lengths} & \textbf{Cost}\\\midrule
+$r_1$ & A S R P B & 140, 80, 97, 101 & 418\\
+$r_2$ & N I V U B P C D M L & 87, 92, 142, 85, 101, 138, 120, 75, 70 & 910\\
+$r_3$ & E H U B P R S A T & 86, 98, 85, 101, 97, 80, 140, 118 & 805\\
+$r_4$ & O Z A T L M & 71, 75, 118, 111, 70 & 445\\
+\bottomrule
+\end{tabular}
+\end{table}
+Cell~31 draws the four routes (Fig.~\ref{fig:routes}): the start city is green, the goal amber and the route red.
+\begin{figure*}[t]
+\centering\includegraphics[width=0.78\textwidth]{cell_31_fig_0.png}
+\caption{Output of cell 31: optimal \Astar\ routes for $r_1$ (top left), $r_2$, $r_3$ and $r_4$.}\label{fig:routes}
+\end{figure*}
+
+%==============================================================
+\section{Comparing Search Strategies}\label{sec:compare}
+Cell~33 runs six algorithms (UCS, Greedy, \Astar, WA$^{*}$ with $w=1.4,2,5$) on the four problems and records cost, whether the cost is optimal, the suboptimality ratio, number of hops, expanded and generated nodes and peak frontier. The complete table (24 rows) is Table~\ref{tab:big}.
+
+\begin{table*}[t]
+\centering\caption{Output of cell 33: all algorithms on all problems}\label{tab:big}
+\scriptsize\input{tables/cell_33_table_0}
+\end{table*}
+
+Cell~35 condenses the same data into two pivot tables: solution cost (Table~\ref{tab:cost}) and expanded nodes (Table~\ref{tab:exp}). Fig.~\ref{fig:bars} (cell~36) plots them.
+
+\begin{table}[t]
+\centering\caption{Solution cost (cell 35, first table)}\label{tab:cost}
+\footnotesize\input{tables/cell_35_table_1}
+\end{table}
+\begin{table}[t]
+\centering\caption{Nodes expanded (cell 35, second table)}\label{tab:exp}
+\footnotesize\input{tables/cell_35_table_3}
+\end{table}
+\begin{figure*}[t]
+\centering\includegraphics[width=0.85\textwidth]{cell_36_fig_0.png}
+\caption{Output of cell 36: nodes expanded (left) and solution cost (right) per algorithm and problem.}\label{fig:bars}
+\end{figure*}
+
+\subsection{Metrics}
+\emph{Cost} is the sum of road lengths along the returned route. The \emph{suboptimality ratio} is $C/C^{*}$ with $C^{*}$ the \Astar\ cost, which equals the Dijkstra optimum (test~1 of Section~\ref{sec:selftests}). \emph{Hops} is the number of roads. \emph{Expanded} counts nodes popped and expanded (the goal node is popped but not expanded), \emph{generated} counts every child created plus the root, and \emph{max\_frontier} is the largest size reached by the priority queue. Expanded nodes are the standard machine-independent measure of search effort.
+
+\subsection{Findings}
+\begin{enumerate}[leftmargin=*,itemsep=1pt,topsep=2pt]
+\item \textbf{\Astar\ and UCS are optimal} on all four problems (suboptimality ratio 1.000), as the theory predicts for an admissible heuristic.
+\item \textbf{\Astar\ saves work.} It expands 5, 14, 13, 8 nodes versus 12, 18, 19, 11 for UCS, i.e.\ 58\%, 22\%, 32\% and 27\% fewer. The saving is largest on $r_1$, where the straight-line estimate is tight ($h/h^{*}=0.875$, Section~\ref{sec:heur}) and smallest on $r_2$, where the road makes a large detour and the estimate is loose ($h/h^{*}=0.335$).
+\item \textbf{Greedy is cheap but unreliable.} It expands the fewest nodes (3, 11, 7, 5) but returns suboptimal routes in every problem: 450 (+7.7\%), 1207 (+32.6\%), 837 (+4.0\%) and 572 (+28.5\%).
+\item \textbf{Weighted \Astar\ trades quality for speed.} On $r_1$ even $w=1.4$ already returns the greedy route 450. On $r_2$ it stays optimal for every tested weight while reducing the expanded nodes from 14 to 11. On $r_3$ and $r_4$ it is optimal up to $w=2$ and loses optimality at $w=5$ (837 and 572). All ratios respect the bound $C\le w\,C^{*}$.
+\item \textbf{Memory.} The peak frontier is small in this graph (4 to 7 entries) so the cost of memory is not a differentiator here; it would be for larger maps.
+\end{enumerate}
+
+%==============================================================
+\section{Weight Sweep}\label{sec:sweep}
+Cell~38 sweeps the weight over $w\in\{0,0.5,1,1.2,1.4,1.6,2,3,4,6,8\}$ and plots expanded nodes and the cost ratio $C/C^{*}$ (Fig.~\ref{fig:sweep}). The figure encodes the numbers in Tables~\ref{tab:swe} and~\ref{tab:swr}, which we recomputed by running the notebook's own code (the notebook plots them without printing them; the values are stored in \texttt{outputs/supplementary}).
+
+\begin{figure*}[t]
+\centering\includegraphics[width=0.9\textwidth]{cell_38_fig_0.png}
+\caption{Output of cell 38: search effort (left) and solution quality (right) versus the weight $w$.}\label{fig:sweep}
+\end{figure*}
+\begin{table}[t]
+\centering\caption{Expanded nodes versus weight (recomputed)}\label{tab:swe}
+\footnotesize\input{tables/weight_sweep_expanded}
+\end{table}
+\begin{table}[t]
+\centering\caption{Cost ratio $C/C^{*}$ versus weight (recomputed)}\label{tab:swr}
+\footnotesize\input{tables/weight_sweep_cost_ratio}
+\end{table}
+
+\textbf{Reading the sweep.} Effort decreases monotonically with $w$ and levels off, because for large $w$ the search is essentially greedy. Quality is a step function: $r_2$ is optimal for every weight up to $8$, $r_1$ steps to 1.077 at $w=1.2$, $r_4$ jumps to 1.285 at $w=3$, and $r_3$ reaches 1.04 only at $w=6$. All of these values are far below the worst-case bound $w$. A practical rule from this experiment is that modest weights ($1.2$--$2$) give most of the saving in nodes at almost no loss in quality on this map, but the loss is problem dependent and not predictable from the bound alone.
+
+%==============================================================
+\section{Order of Expansion}\label{sec:order}
+Highlighting only the final path hides the difference between UCS and \Astar. Cell~40 records every city that was expanded and numbers them in order (Fig.~\ref{fig:order}) for $r_3\colon E\to T$.
+\begin{figure*}[t]
+\centering\includegraphics[width=0.9\textwidth]{cell_40_fig_0.png}
+\caption{Output of cell 40: expansion order for $E\to T$ with UCS (19 nodes, left) and \Astar\ (13 nodes, right). Purple numbers give the order; the optimal path is red.}\label{fig:order}
+\end{figure*}
+UCS expands E, H, U, B, V, G, P, I, R, F, N, C, S, D, A, O, M, Z, L: it spreads like a wavefront and visits cities that lie far from the goal (I, N, V in the south-east, Z, O in the south-west). \Astar\ expands E, H, U, B, P, R, S, G, F, C, D, A, V: it commits to the direction of the goal (west), reaches S after 7 expansions, and never visits N, I, O, Z, M, L. Both return the same path E--H--U--B--P--R--S--A--T. Table~\ref{tab:orders} lists the orders for all four problems (recomputed with the notebook code; also stored in \texttt{outputs/supplementary/expansion\_orders\_all.txt}); the number in brackets is the count of expanded nodes. In every problem the \Astar\ order is a prefix-like focus towards the goal, and in every problem it is shorter than the UCS order.
+\begin{table}[t]
+\centering\caption{Expansion orders (recomputed)}\label{tab:orders}
+\scriptsize\input{tables/orders}
+\end{table}
+
+%==============================================================
+\section{The Heuristic}\label{sec:heur}
+\subsection{Admissibility and consistency check}
+Instead of asserting that the straight-line distance is a good heuristic, cell~42 verifies it. For every goal $g\in V$ it computes the exact distances $h^{*}(\cdot)$ with Dijkstra and checks admissibility $h(v)\le h^{*}(v)$ for all $v$ and consistency $h(a)\le c(a,b)+h(b)$ for all directed roads $(a,b)$. The printed output is
+\begin{outbox}
+Admissibility violations: 0 []
+Consistency violations  : 0 []
+\end{outbox}
+Hence the heuristic is admissible and consistent on this map for \emph{every} possible goal, and Theorem~1 applies to all four problems (and to any other problem on this map).
+
+\subsection{How tight is it?}
+Cell~43 compares $h$ at the start with the true optimal cost (Table~\ref{tab:hratio}). The ratio $h/h^{*}$ lies between 0.335 and 0.875. The closer to one, the fewer nodes \Astar\ expands, which matches Section~\ref{sec:compare}: the tightest problem $r_1$ (0.875) has the largest relative saving over UCS, while $r_2$ (0.335) has the smallest.
+\begin{table}[t]
+\centering\caption{Output of cell 43: heuristic quality at the start state}\label{tab:hratio}
+\scriptsize\input{tables/cell_43_table_0}
+\end{table}
+
+\subsection{Inadmissible heuristics}\label{sec:inadm}
+Cell~46 scales the heuristic by $k\in\{0,0.5,1,2,3,5\}$ and checks whether plain \Astar\ still returns the optimal cost (Table~\ref{tab:scale}). For $k\le 1$ the scaled heuristic is still an under-estimate and \Astar\ is optimal on all four problems; $k=0$ is UCS. For $k>1$ the heuristic may over-estimate and optimality is lost on some problems: $r_1$ already at $k=2$, $r_4$ at $k=3$, $r_3$ at $k=5$, while $r_2$ stays optimal for every $k$. Failure is not guaranteed once admissibility is lost; it simply is no longer excluded. Because \Astar\ with $h'=k\,h$ is identical to weighted \Astar\ with $w=k$, this table is consistent with the sweep of Section~\ref{sec:sweep}.
+\begin{table}[t]
+\centering\caption{Output of cell 46: is \Astar\ optimal with $h'=k\,h$?}\label{tab:scale}
+\footnotesize\input{tables/cell_46_table_0}
+\end{table}
+
+%==============================================================
+\section{Self-Tests and Final Summary}\label{sec:selftests}
+Cell~49 contains four assertions that fail loudly if something is wrong: (1) \Astar\ cost equals the Dijkstra optimum on all four problems; (2) $r_1$ returns the reference route A S R P B with cost 418; (3) weighted \Astar\ ($w=2$) on $r_3$ returns 805; (4) \Astar\ never expands more nodes than UCS on these problems. The printed output is
+\begin{outbox}
+OK 1: A* is optimal on r1..r4
+OK 2: r1 = ['A','S','R','P','B'] cost 418
+OK 3: r3 weighted A* (w=2) cost 805 [...]
+OK 4: A* expands <= UCS on r1..r4
+
+All checks passed. astar_search is correct.
+\end{outbox}
+Test~4 holds on this map; it is not a theorem for arbitrary tie-breaking. Cell~51 produces the final summary (Table~\ref{tab:final}).
+\begin{table*}[t]
+\centering\caption{Output of cell 51: final summary}\label{tab:final}
+\footnotesize\input{tables/cell_51_table_0}
+\end{table*}
+
+%==============================================================
+\section{Worked Example: \Astar\ on $r_1$ Step by Step}\label{sec:trace}
+To make the mechanics concrete we replayed the search for $r_1\colon A\to B$ and recorded every node popped from the frontier (Table~\ref{tab:trace}; data in \texttt{outputs/supplementary/astar\_trace\_r1.csv}).
+\begin{table}[t]
+\centering\caption{Nodes popped by \Astar\ on $r_1$ (recomputed)}\label{tab:trace}
+\footnotesize
+\begin{tabular}{rlrrr}
+\toprule
+\textbf{Pop} & \textbf{City} & $g$ & $h$ & $f=g+h$\\\midrule
+1 & A & 0 & 365.9 & 365.9\\
+2 & S & 140 & 252.7 & 392.7\\
+3 & R & 220 & 192.8 & 412.8\\
+4 & F & 239 & 175.8 & 414.8\\
+5 & P & 317 & 99.7 & 416.7\\
+6 & B (goal) & 418 & 0.0 & 418.0\\
+\bottomrule
+\end{tabular}
+\end{table}
+Six nodes are popped; the last is the goal, so five nodes are \emph{expanded}, in agreement with the value 5 in Table~\ref{tab:final}. Three observations follow.
+\begin{enumerate}[leftmargin=*,itemsep=1pt,topsep=2pt]
+\item \textbf{$f$ never decreases} along the sequence of pops (365.9, 392.7, 412.8, 414.8, 416.7, 418.0). This is the signature of a consistent heuristic (Section~\ref{sec:bg}) and matches the zero consistency violations found in Section~\ref{sec:heur}.
+\item \textbf{The first goal popped is optimal.} When B is popped its $f=g=418$ equals the optimal cost; every other frontier node has $f\ge 418$, so no cheaper route can exist (Theorem~1).
+\item \textbf{City F is a detour that costs one expansion.} F ($A\to S\to F$, $g=239$) looks attractive because it is geometrically close to B, but its true continuation is the expensive road F--B (211). \Astar\ pays one expansion to discover this and then returns to P, whose road P--B costs only 101. This is the price of an admissible, optimistic heuristic, and it is what greedy search does not pay: greedy takes the 450-cost route A S F B directly.
+\end{enumerate}
+
+%==============================================================
+\section{How to Reproduce and What to Expect}\label{sec:repro}
+\subsection{Execution}
+The notebook runs top to bottom with \texttt{Runtime $\rightarrow$ Run all} (Colab) or \texttt{Kernel $\rightarrow$ Restart \& Run All} (Jupyter). It needs \texttt{numpy}, \texttt{pandas}, \texttt{matplotlib} and \texttt{python-igraph}; the latter is installed by the provided \texttt{!pip install} line in cell~18, so internet access is required once. The saved output was produced on a local Windows installation of Python~3.13.
+
+\subsection{Determinism}
+No cell uses random numbers; every table and figure in this report is therefore reproduced exactly by a re-run. The only environment-dependent item is the text of the \texttt{pip} log in cell~18.
+
+\subsection{Unchanged provided cells}
+The graded notebook intentionally keeps the provided cells as supplied: \texttt{Problem}, \texttt{Node}, \texttt{PriorityQueue}, \texttt{best\_first\_search}, \texttt{RouteProblem}, \texttt{Map}, the map data, the \texttt{igraph} plot, the definitions of $r_1$--$r_4$ and the two original solution cells. Our additions are the markdown explanations, the helper functions of Section~\ref{sec:impl} and the analysis cells whose outputs are discussed above.
+
+%==============================================================
+\section{Conceptual Questions Answered}\label{sec:qa}
+The notebook ends with five concepts the author should be able to explain. We answer them here with reference to the measured results.
+\begin{enumerate}[leftmargin=*,itemsep=2pt,topsep=2pt]
+\item \emph{Why $f=g+h$?} $g(n)$ is the cost already paid and $h(n)$ estimates the cost still to pay, so $f(n)$ estimates the total cost of the best solution through $n$. UCS ignores the future (blind), greedy ignores the past (short-sighted); \Astar\ uses both.
+\item \emph{Why does admissibility imply optimality?} A node on an optimal path always has $f\le C^{*}$, so no suboptimal goal (with $f>C^{*}$) can be popped before it. Section~\ref{sec:inadm} shows what happens when this fails: with $h'=k\,h$, $k>1$, optimality is lost on $r_1$, $r_3$ and $r_4$.
+\item \emph{What does \texttt{reached} do?} It stores the cheapest known node for each state; a state re-enters the frontier only if a cheaper path to it is found. This makes the search a graph search (no repeated work on cycles) while still allowing improvement.
+\item \emph{What is weighted \Astar?} Inflating $h$ by $w$ makes the search greedier: fewer expansions (e.g.\ $r_3$: 13 $\to$ 8 at $w=2$) with cost at most $w\,C^{*}$ (observed ratios 1.00--1.285).
+\item \emph{When does \Astar\ degrade?} With $h\equiv 0$ it equals UCS (Table~\ref{tab:scale}, $k=0$); with a perfect $h=h^{*}$ it would expand only nodes on the optimal path. Real heuristics lie in between; ours has $h/h^{*}$ between 0.335 and 0.875.
+\end{enumerate}
+
+%==============================================================
+\section{Discussion}\label{sec:disc}
+\subsection{Why one line suffices}
+All of the machinery of \Astar\ (frontier, \texttt{reached}, re-opening) lives in \texttt{best\_first\_search}; the algorithm only differs by its priority. This makes \Astar\ a one-line specialisation, and explains why the weighted version is the same line with a factor.
+
+\subsection{Complexity}
+Let $b$ be the branching factor and $d$ the solution depth. UCS and \Astar\ have worst-case time and space $O(b^{d})$; a good heuristic reduces the effective branching factor. On our sparse map (average degree $2\cdot 23/20=2.3$) the absolute numbers are small, but the \emph{relative} savings in Table~\ref{tab:exp} (22--58\%) illustrate the effect of the heuristic.
+
+\subsection{Reliability of the experiment}
+The graded and analysis outputs in this notebook are deterministic: they contain no random numbers, so repeated runs give identical tables. Some environment-dependent details appear in the saved output: the \texttt{pip install} messages in cell~18 show a Windows installation with Python~3.13. The igraph picture in Fig.~\ref{fig:igraph} is vertically mirrored relative to the matplotlib map because of different $y$ conventions; this has no effect on the algorithms.
+
+\subsection{Limitations}
+(i) The map has only 20 cities, so conclusions on absolute effort do not extrapolate to large networks. (ii) We count expanded nodes rather than wall-clock time; both are proportional for this implementation. (iii) Tie-breaking in the heap compares nodes by \texttt{path\_cost} through \texttt{Node.\_\_lt\_\_}, which can change the expansion order of nodes with equal $f$; this does not affect the returned cost. (iv) The weight bound $C\le wC^{*}$ is worst case; the observed ratios are much smaller.
+
+\subsection{Possible extensions}
+Natural extensions, none required by the assignment, are: (a) compare with bidirectional search or ALT landmarks on a larger map; (b) use real road distances as the cost and great-circle distance as the heuristic; (c) use a tie-breaking rule that prefers larger $g$ among equal $f$ values, which reduces expansions on plateaus; (d) replace the straight-line heuristic with a pattern database or learned estimate and re-run the admissibility check of cell~42 to confirm safety before trusting optimality.
+
+%==============================================================
+\section{Conclusion}\label{sec:concl}
+The graded line \texttt{return best\_first\_search(problem, f=lambda n: g(n) + h(n))} implements \Astar\ and all assertions pass. The algorithm returned the optimal routes of cost 418, 910, 805 and 445 for $r_1$--$r_4$ with 22--58\% fewer expansions than uniform-cost search. We verified computationally that the straight-line heuristic is admissible and consistent on this map, quantified how tight it is, and showed that weighting or inflating it saves further work but eventually costs optimality (first at $w=1.2$ for $r_1$, and at $w=3$, $6$ for $r_4$, $r_3$). All outputs of the notebook are reproduced in this report, and all code is listed in the appendices.
+
+%==============================================================
+\begin{thebibliography}{9}
+\bibitem{hart68} P.~E. Hart, N.~J. Nilsson and B.~Raphael, ``A formal basis for the heuristic determination of minimum cost paths,'' \emph{IEEE Trans.\ Syst.\ Sci.\ Cybern.}, vol.~4, no.~2, pp.~100--107, 1968.
+\bibitem{russell} S.~Russell and P.~Norvig, \emph{Artificial Intelligence: A Modern Approach}, 4th ed.\ Pearson, 2021.
+\bibitem{pohl} I.~Pohl, ``Heuristic search viewed as path finding in a graph,'' \emph{Artif.\ Intell.}, vol.~1, no.~3--4, pp.~193--204, 1970.
+\bibitem{dijkstra} E.~W. Dijkstra, ``A note on two problems in connexion with graphs,'' \emph{Numerische Mathematik}, vol.~1, pp.~269--271, 1959.
+\bibitem{igraph} G.~Cs\'ardi and T.~Nepusz, ``The igraph software package for complex network research,'' \emph{InterJournal Complex Systems}, 1695, 2006.
+\end{thebibliography}
+
+%==============================================================
+\clearpage
+\appendices
+\section{Cell Inventory}
+\begin{table*}[t]
+\centering\caption{Every code cell of \texttt{A-star\_Debnath.ipynb} and its role. Code files: \texttt{outputs/code/cell\_NN.py}.}
+\scriptsize
+\begin{tabular}{@{}rp{9.5cm}p{5.2cm}@{}}
+\toprule
+\textbf{Cell} & \textbf{Purpose} & \textbf{Output}\\\midrule
+2 & imports, display options & none\\
+4 & \texttt{Problem} base class (provided) & none\\
+6 & \texttt{Node}, \texttt{expand}, \texttt{path\_actions}, \texttt{path\_states} (provided) & none\\
+8 & \texttt{PriorityQueue} (provided) & none\\
+11 & \texttt{best\_first\_search}, \texttt{g}, \textbf{\texttt{astar\_search}} (graded), \texttt{weighted\_astar\_search} & none\\
+14 & \texttt{RouteProblem}, \texttt{straight\_line\_distance} (provided) & none\\
+15 & \texttt{Map}, \texttt{multimap} (provided, unchanged) & none\\
+18 & city and road data, \texttt{pip install}, igraph graph & install log\\
+19 & igraph drawing & Fig.~\ref{fig:igraph}\\
+20 & counts cities and roads & \texttt{20 cities, 23 roads}\\
+21 & \texttt{plot\_map}; draws the map & Fig.~\ref{fig:map}\\
+23 & \texttt{romania}, $r_1$--$r_4$ & none\\
+24 & dictionary \texttt{problems} & none\\
+25 & \texttt{solution\_report} & none\\
+26 & \Astar\ on $r_1$ (provided cell) & path, costs, 418\\
+27 & weighted \Astar\ $w=2$ on $r_3$ (provided cell) & path, costs, 805\\
+29 & \Astar\ on all four problems & Table~\ref{tab:routes}\\
+31 & draws the four routes & Fig.~\ref{fig:routes}\\
+33 & statistics, six algorithms $\times$ four problems & Table~\ref{tab:big}\\
+35 & pivot tables of cost and expansions & Tables~\ref{tab:cost},~\ref{tab:exp}\\
+36 & bar charts & Fig.~\ref{fig:bars}\\
+38 & weight sweep & Fig.~\ref{fig:sweep}\\
+40 & expansion order $E\to T$ & Fig.~\ref{fig:order}\\
+42 & Dijkstra, admissibility and consistency check & 0 violations\\
+43 & $h/h^{*}$ at the start & Table~\ref{tab:hratio}\\
+46 & inadmissible scaling experiment & Table~\ref{tab:scale}\\
+49 & four self-tests & ``All checks passed''\\
+51 & final summary & Table~\ref{tab:final}\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\section{Complete Code Listings}
+Listings of every code cell, exactly as saved in the executed notebook.
+\foreach@@LISTINGS@@
+
+\section{Complete Text Outputs}
+Verbatim text printed by the notebook (tables are shown in the body; their plain-text form is included here as well).
+@@OUTPUTS@@

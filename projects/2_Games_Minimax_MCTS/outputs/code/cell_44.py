@@ -1,0 +1,1 @@
+play_game(TicTacToe(), {'X': mcts_player, 'O': player(h_alphabeta_search)}, verbose=True).utility

@@ -1,0 +1,1 @@
+print(len(vertices), "cities,", len(set(frozenset(e) for e in edges)), "roads")

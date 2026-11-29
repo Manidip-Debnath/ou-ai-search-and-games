@@ -1,0 +1,21 @@
+% Emulates the look of IEEEtran (conference): two columns, Times, centred small-caps headings.
+\usepackage[letterpaper,top=0.75in,bottom=1in,left=0.625in,right=0.625in,columnsep=0.25in]{geometry}
+\usepackage{titlesec}
+\usepackage{cuted}
+\input{ieee_preamble}
+\titleformat{\section}{\centering\normalfont\footnotesize\scshape}{\thesection.}{0.6em}{\MakeUppercase}
+\titleformat{\subsection}{\normalfont\footnotesize\itshape}{\thesubsection)}{0.5em}{}
+\titleformat{\subsubsection}{\normalfont\footnotesize\itshape}{\thesubsubsection)}{0.5em}{}
+\titlespacing*{\section}{0pt}{9pt}{4pt}
+\titlespacing*{\subsection}{0pt}{6pt}{2pt}
+\renewcommand{\thesection}{\Roman{section}}
+\renewcommand{\thesubsection}{\Alph{subsection}}
+\renewcommand{\thesubsubsection}{\arabic{subsubsection}}
+\renewcommand{\thefigure}{\arabic{figure}}
+\renewcommand{\thetable}{\Roman{table}}
+\captionsetup[table]{textfont=sc,labelfont=sc,name=TABLE,labelsep=newline}
+\captionsetup[figure]{name=Fig.}
+\newcommand{\IEEEkeywords}[1]{\par\vspace{2pt}{\footnotesize\textbf{\textit{Index Terms}---}\textit{#1}}\par\vspace{4pt}}
+\newenvironment{IEEEabstract}{\par\footnotesize\bfseries\itshape Abstract---\bfseries\ignorespaces}{\par}
+\newcommand{\IEEEauthorblockN}[1]{{\fontsize{11}{13}\selectfont #1}}
+\newcommand{\IEEEauthorblockA}[1]{{\footnotesize\itshape #1}}

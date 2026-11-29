@@ -1,0 +1,35 @@
+Player X move: (1, 2)
+. . .
+. . .
+. X .
+
+Player O move: (2, 0)
+. . O
+. . .
+. X .
+
+Player X move: (2, 2)
+. . O
+. . .
+. X X
+
+Player O move: (2, 1)
+. . O
+. . O
+. X X
+
+Player X move: (0, 0)
+X . O
+. . O
+. X X
+
+Player O move: (1, 1)
+X . O
+. O O
+. X X
+
+Player X move: (0, 2)
+X . O
+. O O
+X X X
+

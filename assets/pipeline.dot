@@ -1,0 +1,21 @@
+digraph P {
+  rankdir=TB; bgcolor="white"; nodesep=0.35; ranksep=0.5; pad=0.3;
+  node [shape=box, style="rounded,filled", fontname="Inter", fontsize=13, color="#141414", fillcolor="#FFFFFF", penwidth=1.4, margin="0.18,0.10"];
+  edge [color="#141414", penwidth=1.3, arrowsize=0.8, fontname="Inter", fontsize=11];
+
+  T  [label="Course templates\n(provided notebooks)", fillcolor="#F3EBD5"];
+  subgraph cluster_a { label="Part 1: A* search"; fontname="Inter"; fontsize=13; color="#B59A57"; style="rounded"; 
+    A1 [label="Graded blank\nastar_search\nf(n) = g(n) + h(n)"];
+    A2 [label="Route problems r1..r4\n+ weight sweep\n+ heuristic proof"]; }
+  subgraph cluster_g { label="Part 2: Games"; fontname="Inter"; fontsize=13; color="#B59A57"; style="rounded";
+    G1 [label="Graded blanks\nmin_value, expand,\nbackprop"];
+    G2 [label="Minimax - Alpha-Beta\n- depth-limited - MCTS\ntournaments"]; }
+  X  [label="Execute notebooks\n(Colab / Jupyter)", fillcolor="#F3EBD5"];
+  E  [label="Extract every output\ncode | text | tables | figures"];
+  V  [label="Verify\nself-tests + pytest + CI", fillcolor="#E4F0E4"];
+  R  [label="IEEE-style reports\n(LaTeX to PDF)"];
+  S  [label="Slide deck\n(PPTX)"];
+  H  [label="GitHub repo\nREADME + docs", fillcolor="#141414", fontcolor="#FFFFFF"];
+
+  T -> A1; T -> G1; A1 -> A2; G1 -> G2; A2 -> X; G2 -> X; X -> E; E -> V; V -> R; V -> S; R -> H; S -> H; E -> H [style=dashed, label="raw outputs"];
+}

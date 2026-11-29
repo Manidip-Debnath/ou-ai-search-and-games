@@ -1,0 +1,7 @@
+X . .
+X O .
+X . O
+
+terminal?              : True
+utility for X / for O  : 1 / -1
+empty squares remaining: [(1, 0), (1, 2), (2, 0), (2, 1)]

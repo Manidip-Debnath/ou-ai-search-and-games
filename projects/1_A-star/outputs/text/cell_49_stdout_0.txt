@@ -1,0 +1,6 @@
+OK 1: A* is optimal on r1..r4
+OK 2: r1 = ['A', 'S', 'R', 'P', 'B'] cost 418
+OK 3: r3 weighted A* (w=2) cost 805 ['E', 'H', 'U', 'B', 'P', 'R', 'S', 'A', 'T']
+OK 4: A* expands <= UCS on r1..r4
+
+All checks passed. astar_search is correct.

@@ -1,0 +1,5 @@
+problem,start,goal,h_start,true_cost,h_over_true
+r1,A,B,365.9,418,0.875
+r2,N,L,305.2,910,0.335
+r3,E,T,489.9,805,0.609
+r4,O,M,240.9,445,0.541

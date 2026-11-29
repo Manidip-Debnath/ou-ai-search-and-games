@@ -1,0 +1,4 @@
+match,games,win,draw,loss,win_rate,non_loss_rate,as X (W/D/L),as O (W/D/L),seconds
+MCTS vs random,50,46,1,3,0.92,0.94,24/1/0,22/0/3,20.4
+MCTS vs alphabeta,20,0,6,14,0.0,0.3,0/6/4,0/0/10,9.1
+MCTS vs MCTS,20,11,0,9,0.55,0.55,10/0/0,1/0/9,15.5

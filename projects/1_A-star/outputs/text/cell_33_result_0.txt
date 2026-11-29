@@ -1,0 +1,25 @@
+   problem  algorithm  cost  optimal  subopt_ratio  hops  expanded  generated  max_frontier
+0       r1        UCS   418     True         1.000     4        12         31             4
+1       r1     Greedy   450    False         1.077     3         3         10             5
+2       r1         A*   418     True         1.000     4         5         16             6
+3       r1  WA* w=1.4   450    False         1.077     3         3         10             5
+4       r1    WA* w=2   450    False         1.077     3         3         10             5
+5       r1    WA* w=5   450    False         1.077     3         3         10             5
+6       r2        UCS   910     True         1.000     9        18         43             4
+7       r2     Greedy  1207    False         1.326    11        11         29             6
+8       r2         A*   910     True         1.000     9        14         35             5
+9       r2  WA* w=1.4   910     True         1.000     9        13         33             6
+10      r2    WA* w=2   910     True         1.000     9        12         32             6
+11      r2    WA* w=5   910     True         1.000     9        11         30             6
+12      r3        UCS   805     True         1.000     8        19         45             4
+13      r3     Greedy   837    False         1.040     7         7         20             7
+14      r3         A*   805     True         1.000     8        13         34             6
+15      r3  WA* w=1.4   805     True         1.000     8        10         29             6
+16      r3    WA* w=2   805     True         1.000     8         8         24             7
+17      r3    WA* w=5   837    False         1.040     7         7         20             7
+18      r4        UCS   445     True         1.000     5        11         31             5
+19      r4     Greedy   572    False         1.285     5         5         15             5
+20      r4         A*   445     True         1.000     5         8         21             5
+21      r4  WA* w=1.4   445     True         1.000     5         7         19             5
+22      r4    WA* w=2   445     True         1.000     5         7         19             5
+23      r4    WA* w=5   572    False         1.285     5         5         15             5

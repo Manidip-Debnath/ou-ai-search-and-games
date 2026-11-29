@@ -1,0 +1,11 @@
+OK 1: value of the empty board is 0 (draw) for minimax and alpha-beta
+OK 2: minimax == alpha-beta on 40 fresh random positions
+OK 3: minimax never loses, as X or as O, against any opponent
+OK 4: monte_carlo_tree_search returns legal moves
+   provided MCTS vs perfect: W/D/L = 0 7 9 (losses are expected, see 9.4)
+   provided MCTS vs random : W/D/L = 34 2 4
+OK 5: provided MCTS beats the random player most of the time
+   improved MCTS vs perfect: W/D/L = 0 16 0
+OK 6: improved MCTS (draw=0.5, most visited) holds the perfect player to draws
+
+All checks passed.

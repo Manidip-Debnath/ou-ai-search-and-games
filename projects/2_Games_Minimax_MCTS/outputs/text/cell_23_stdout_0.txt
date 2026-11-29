@@ -1,0 +1,2 @@
+Result states:  23,177; Terminal tests:  23,178; for alphabeta_search
+Result states:   3,838; Terminal tests:   2,423; for h_alphabeta_search

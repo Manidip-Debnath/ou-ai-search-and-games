@@ -1,0 +1,5 @@
+search,plays_as,games_examined,worst_result,never_loses,seconds
+alphabeta,X,188,0,True,0.5
+alphabeta,O,733,0,True,1.0
+minimax,X,188,0,True,8.1
+minimax,O,733,0,True,7.6

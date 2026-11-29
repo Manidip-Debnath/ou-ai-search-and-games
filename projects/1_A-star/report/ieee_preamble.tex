@@ -1,0 +1,26 @@
+% ---- shared preamble: IEEE-style layout built on article (used when IEEEtran.cls is not installed) ----
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx,xcolor,booktabs,array,tabularx,float,enumitem,fancyvrb,listings,url}
+\usepackage[font=footnotesize,labelfont=bf,labelsep=period]{caption}
+\usepackage{microtype}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\graphicspath{{../outputs/figures/}}
+\setlength{\parskip}{0pt}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.08}
+\lstset{basicstyle=\ttfamily\fontsize{7.2}{8.4}\selectfont,breaklines=true,breakatwhitespace=false,
+  numbers=left,numberstyle=\tiny\color{gray},numbersep=3pt,frame=single,rulecolor=\color{gray!60},
+  keywordstyle=\bfseries\color{blue!50!black},commentstyle=\itshape\color{green!40!black},
+  stringstyle=\color{red!50!black},language=Python,columns=fullflexible,keepspaces=true,
+  xleftmargin=8pt,framexleftmargin=6pt,aboveskip=3pt,belowskip=3pt,showstringspaces=false}
+\lstnewenvironment{outbox}{\lstset{language={},numbers=none,xleftmargin=0pt,framexleftmargin=0pt,basicstyle=\ttfamily\fontsize{7.2}{8.4}\selectfont}}{}
+\newcommand{\inputout}[1]{\lstinputlisting[language={},numbers=none,xleftmargin=0pt,framexleftmargin=0pt]{../outputs/text/#1}}
+\newcommand{\inputcode}[1]{\lstinputlisting{../outputs/code/#1}}
+\newcommand{\cellhead}[1]{\par\vspace{4pt}\noindent{\footnotesize\textbf{#1}}\par\nopagebreak}
+\newcommand{\Astar}{A$^{*}$}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\newtheorem{definition}{Definition}
+\newtheorem{proposition}{Proposition}

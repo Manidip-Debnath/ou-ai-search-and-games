@@ -1,0 +1,4 @@
+algorithm,value_for_X,result_calls,terminal_tests,seconds,fraction_of_minimax
+minimax_search,0,549945,549946,8.44,1.0
+alphabeta_search,0,23177,23178,0.43,0.0421
+h_alphabeta_search,0,3838,2423,0.08,0.007

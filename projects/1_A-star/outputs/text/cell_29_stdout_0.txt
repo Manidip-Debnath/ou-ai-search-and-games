@@ -1,0 +1,20 @@
+r1: A -> B
+   path : A -> S -> R -> P -> B
+   edges: [140, 80, 97, 101]
+   total: 418 
+
+r2: N -> L
+   path : N -> I -> V -> U -> B -> P -> C -> D -> M -> L
+   edges: [87, 92, 142, 85, 101, 138, 120, 75, 70]
+   total: 910 
+
+r3: E -> T
+   path : E -> H -> U -> B -> P -> R -> S -> A -> T
+   edges: [86, 98, 85, 101, 97, 80, 140, 118]
+   total: 805 
+
+r4: O -> M
+   path : O -> Z -> A -> T -> L -> M
+   edges: [71, 75, 118, 111, 70]
+   total: 445 
+

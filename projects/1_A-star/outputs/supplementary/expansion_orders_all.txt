@@ -1,0 +1,8 @@
+r1 UCS: order=A-Z-T-S-O-R-L-F-M-P-C-D ; path=A-S-R-P-B
+r1 A*: order=A-S-R-F-P ; path=A-S-R-P-B
+r2 UCS: order=N-I-V-U-B-H-G-E-P-R-F-C-S-D-A-O-M-Z ; path=N-I-V-U-B-P-C-D-M-L
+r2 A*: order=N-I-V-U-B-P-R-G-F-C-S-H-D-M ; path=N-I-V-U-B-P-C-D-M-L
+r3 UCS: order=E-H-U-B-V-G-P-I-R-F-N-C-S-D-A-O-M-Z-L ; path=E-H-U-B-P-R-S-A-T
+r3 A*: order=E-H-U-B-P-R-S-G-F-C-D-A-V ; path=E-H-U-B-P-R-S-A-T
+r4 UCS: order=O-Z-A-S-R-F-T-P-L-C-B ; path=O-Z-A-T-L-M
+r4 A*: order=O-S-Z-A-R-T-L-F ; path=O-Z-A-T-L-M

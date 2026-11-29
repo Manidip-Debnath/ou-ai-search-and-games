@@ -1,0 +1,5 @@
+                              variant vs perfect: W/D/L  vs perfect: non-loss vs random: W/D/L  vs random: non-loss  seconds
+0  provided: draw=0, play highest UCB            0/6/10                 0.375           35/0/5                0.875     22.7
+1           draw=0, play most visited            0/14/2                 0.875           39/0/1                0.975     22.1
+2          draw=0.5, play highest UCB            0/10/6                 0.625           35/4/1                0.975     22.8
+3         draw=0.5, play most visited            0/16/0                 1.000           36/4/0                1.000     28.3

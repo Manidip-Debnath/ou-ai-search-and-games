@@ -1,0 +1,371 @@
+\begin{IEEEabstract}
+This report documents, explains and evaluates the second notebook of Assignment~3: game-playing agents for tic-tac-toe. Two graded pieces of code complete the provided scaffolding: the three-line loop body of \texttt{min\_value} in \texttt{minimax\_search} (20 points) and the two calls \texttt{child = expand(leaf)} and \texttt{backprop(child, result)} in \texttt{monte\_carlo\_tree\_search} (10 + 10 points). We validate the minimax implementation against alpha-beta search on 80 random positions (0 mismatches), prove by exhaustive enumeration that minimax and alpha-beta never lose (188 complete games as X, 733 as O, worst result 0), and measure the work: 549,945 \texttt{result} calls for minimax, 23,177 for alpha-beta (4.2\%) and 3,838 for depth-limited alpha-beta (0.7\%). Depth-limited play is shown to become loss-free from depth~5. For Monte Carlo tree search we measure tournaments (46 wins, 1 draw, 3 losses in 50 games against a random player; 0/6/14 against a perfect player), visualise how the simulations are distributed over moves, study the effect of the simulation budget, and explain why the provided scaffolding loses games it could draw: a draw is scored like a loss and the final move is the highest-UCB child. Changing both design choices turns 0/6/10 into 0/16/0 against a perfect player. Every output of the executed notebook is reproduced and explained, and every code cell is listed in the appendices.
+\end{IEEEabstract}
+\IEEEkeywords{minimax, alpha-beta pruning, Monte Carlo tree search, UCB, tic-tac-toe, game tree search, adversarial search}
+
+%==============================================================
+\section{Introduction}
+Adversarial search studies agents that choose moves in games against an opponent. Tic-tac-toe is small enough to be solved exactly, which makes it an ideal test bench: the exact algorithms (minimax, alpha-beta) provide ground truth against which an approximate algorithm, Monte Carlo tree search (MCTS), can be measured.
+
+\subsection{Assignment requirements}
+The notebook \texttt{Games\_and\_Monte\_Carlo\_Tree\_Search\_Debnath.ipynb} (Part~2 of Assignment~3; author: Manidip Debnath, Oakland University) contains three graded blanks (Table~\ref{tab:graded}).
+\begin{table}[t]
+\centering\caption{Graded items}\label{tab:graded}
+\footnotesize
+\begin{tabular}{@{}llr@{}}
+\toprule
+\textbf{Blank} & \textbf{Code} & \textbf{Pts}\\\midrule
+\texttt{min\_value} loop body & 3 lines & 20\\
+\texttt{expand} call in MCTS & \texttt{child = expand(leaf)} & 10\\
+\texttt{backprop} call in MCTS & \texttt{backprop(child, result)} & 10\\\midrule
+Total & & 40\\
+\bottomrule
+\end{tabular}
+\end{table}
+The notebook was executed with no errors and its self-tests print ``All checks passed.''
+
+\subsection{Contributions}
+\begin{enumerate}[leftmargin=*,itemsep=0pt,topsep=2pt]
+\item The graded code, inside the unchanged scaffolding (Sections~\ref{sec:minimax} and~\ref{sec:mcts}).
+\item Independent validation of \texttt{min\_value}: agreement with alpha-beta on random positions and an exhaustive never-loses proof (Section~\ref{sec:ana}).
+\item Work-count, action-value and depth analyses (Section~\ref{sec:ana}).
+\item Tournaments, tree inspection, simulation-budget study and a diagnosis of the scaffolding's weaknesses for MCTS (Section~\ref{sec:mctsana}).
+\item A complete inventory of code and outputs (Appendices).
+\end{enumerate}
+
+%==============================================================
+\section{Background}\label{sec:bg}
+\subsection{Games and utilities}
+A two-player, turn-taking, zero-sum game is defined by an initial state, the function \texttt{actions(s)}, the transition \texttt{result(s,a)}, a terminal test and a utility $U(s,p)$ for each terminal state and player $p$. Zero-sum means $U(s,X)=-U(s,O)$. In our implementation a win is $+1$, a loss $-1$ and a draw $0$.
+
+\subsection{Minimax}
+Let $P$ be the player who starts the search. Define
+\[
+V(s)=\begin{cases}U(s,P)&s\text{ terminal}\\ \max_{a}V(\text{result}(s,a))&P\text{ to move (MAX)}\\ \min_{a}V(\text{result}(s,a))&\text{opponent to move (MIN)}.\end{cases}
+\]
+\texttt{max\_value} and \texttt{min\_value} are mutually recursive and implement the two cases. All utilities are measured from $P$'s point of view; this is why the leaves of both functions return \texttt{game.utility(state, player)} with the \emph{same} \texttt{player}. If both sides play optimally the outcome is $V(\text{initial})$.
+\begin{theorem}
+Against any opponent, a player that always plays an action attaining $V$ obtains at least $V(\text{initial})$.
+\end{theorem}
+\begin{proof}[Proof sketch]
+By induction on the depth of the remaining tree: at a MAX node the chosen action attains the maximum over children, each of which guarantees at least its value; at a MIN node every opponent action leads to a child whose value is at least the node's value.\hfill$\blacksquare$
+\end{proof}
+For tic-tac-toe $V(\text{initial})=0$: the game is a draw with perfect play.
+
+\subsection{Alpha-beta pruning}
+Alpha-beta computes exactly the same value as minimax while skipping subtrees that cannot influence it. It carries two bounds: $\alpha$, the best value MAX can already guarantee on the current path, and $\beta$, the best value MIN can already guarantee. A MAX node returns as soon as $v\ge\beta$, a MIN node as soon as $v\le\alpha$ (the remaining children can only make the node worse for its parent, who would never choose it). With good move ordering the work drops from $O(b^{m})$ to roughly $O(b^{m/2})$, where $b$ is the branching factor and $m$ the maximum depth~\cite{knuth}.
+
+\subsection{Depth-limited search with a heuristic}
+For larger games the full tree is out of reach. \texttt{h\_alphabeta\_search} stops at depth $d$ and returns a heuristic value $h(s,P)$ instead of searching further; in the notebook $h\equiv0$, so the algorithm only recognises wins and losses that fall inside its horizon. A \texttt{cache1} wrapper memoises results by state (the first argument), which also merges transpositions.
+
+\subsection{Monte Carlo tree search}
+MCTS builds a partial tree guided by random playouts and repeats four phases $N$ times:
+\begin{enumerate}[leftmargin=*,itemsep=0pt,topsep=2pt]
+\item \textbf{Select:} from the root walk down, always taking the child with the highest UCB score, until a leaf is reached.
+\item \textbf{Expand:} add the leaf's children (if it is not terminal) and return one of them.
+\item \textbf{Simulate:} play random moves from that child until the game ends and read the result.
+\item \textbf{Backpropagate:} add the result to every node on the path to the root.
+\end{enumerate}
+The selection rule is the upper confidence bound~\cite{auer,kocsis}
+\begin{equation}
+\mathrm{UCB}(n)=\frac{U(n)}{N(n)}+C\sqrt{\frac{\ln N(\mathrm{parent}(n))}{N(n)}},\quad C=1.4,
+\end{equation}
+with $\mathrm{UCB}=\infty$ for unvisited nodes so that each child is tried once. The first term exploits children that did well, the second explores rarely visited ones. \texttt{simulate} returns $-v$, the utility from the viewpoint of the player who just \emph{moved into} the child. Hence $U/N$ of a node is the success rate of the player who made the move leading to it, and a parent choosing among its children correctly picks the highest value. \texttt{backprop} negates the result at each level, because a result that is good for one player is bad for the other.
+
+\subsection{Size of the tic-tac-toe tree}
+The full game tree contains 549,946 nodes (255,168 complete games). The measured count of 549,945 \texttt{result} calls in Section~\ref{sec:ana} equals the number of non-root nodes, and 549,946 terminal tests equals the number of nodes, which confirms the search visits every node once.
+
+%==============================================================
+\section{Game Implementation}\label{sec:game}
+\subsection{Abstract game and the play loop (cell 4)}
+\texttt{Game} declares \texttt{actions}, \texttt{result}, \texttt{is\_terminal} (default: no actions left) and \texttt{utility}. \texttt{play\_game(game, strategies, verbose)} repeatedly asks the strategy of the player to move for an action, applies it, optionally prints the board, and returns the final state; the strategy dictionary maps player names to callables.
+
+\subsection{Board and TicTacToe (cells 6--7)}
+A \texttt{Board} is a \texttt{defaultdict} mapping $(x,y)$ to \texttt{'X'}/\texttt{'O'} and carrying \texttt{to\_move}, the size and a cached \texttt{utility}. \texttt{\_\_missing\_\_} returns \texttt{'.'} for empty squares inside the board and \texttt{'\#'} outside, which lets the win test run off the edge without bound checks. \texttt{\_\_hash\_\_} makes boards dictionary keys (used by the caches). \texttt{TicTacToe.actions} is the set of squares not yet occupied, \texttt{result} places the mover's mark and caches $+1$/$-1$/0 in \texttt{board.utility}, and \texttt{k\_in\_row} counts marks in the four directions through the new square.
+
+\subsection{Rule check (cell 9)}
+Cell~9 plays X down column~0 and prints the position and the derived facts:
+\begin{outbox}
+X . .
+X O .
+X . O
+
+terminal?              : True
+utility for X / for O  : 1 / -1
+empty squares remaining: [(1,0),(1,2),(2,0),(2,1)]
+\end{outbox}
+X has won, the state is terminal, the utility is zero-sum, and four squares remain empty. The cell also contains an \texttt{assert} for these facts.
+
+%==============================================================
+\section{Minimax and Alpha-Beta}\label{sec:minimax}
+\subsection{The graded code (cell 12)}
+\begin{lstlisting}
+def min_value(state):
+    if game.is_terminal(state):
+        return game.utility(state, player), None
+    v, move = +infinity, None
+    for a in game.actions(state):
+        # ---- graded: 3 lines (20 points) ----
+        v2, _ = max_value(game.result(state, a))
+        if v2 < v:
+            v, move = v2, a
+        # -------------------------------------
+    return v, move
+\end{lstlisting}
+\texttt{min\_value} is the mirror image of \texttt{max\_value}: initialise with $+\infty$, evaluate every child with \texttt{max\_value} (it is our turn after the opponent's move), and keep the \emph{smaller} value because the opponent picks what is worst for us. A common bug is to write \texttt{>} instead of \texttt{<}; the exhaustive test of Section~\ref{sec:ana} would then report \texttt{never\_loses = False}.
+
+\subsection{Alpha-beta (cell 12)}
+\texttt{alphabeta\_search} adds the bounds: the MAX node updates $\alpha=\max(\alpha,v)$ and returns when $v\ge\beta$; the MIN node updates $\beta=\min(\beta,v)$ and returns when $v\le\alpha$. It searches to the leaves and therefore returns the same value as minimax.
+
+\subsection{Players and heuristic cutoff (cells 15, 21)}
+\texttt{player(search)} turns a search function into a player by taking the move component of the result; \texttt{random\_player} picks uniformly from the legal moves. \texttt{cutoff\_depth(d)} returns a cutoff predicate $\text{depth}>d$; \texttt{h\_alphabeta\_search} is alpha-beta with this cutoff and \texttt{cache1} memoisation.
+
+\subsection{First games (cells 17, 19, 22)}
+Cell~17 lets the alpha-beta player (X) face the random player (O). In the saved run X completed the middle row, i.e.\ won, and the cell returned \texttt{1} (full move log in Appendix~C). Cells~19 and~22 let two optimal players meet: alpha-beta (X) vs minimax (O), and depth-limited alpha-beta against itself. Both games end in a draw and return \texttt{0}:
+\begin{outbox}
+O O X
+X X O
+O X X        -> utility 0
+\end{outbox}
+Cell~19 is a direct first test of \texttt{min\_value}: if the minimax player made a mistake the alpha-beta player would win and the cell would print \texttt{1}.
+
+%==============================================================
+\section{Analysis of the Search Algorithms}\label{sec:ana}
+\subsection{How much work does each algorithm do? (cells 23, 25)}
+A wrapper \texttt{CountCalls} counts accesses to \texttt{game.result} and \texttt{game.is\_terminal}. Cell~23 prints, for the empty board,
+\begin{outbox}
+alphabeta_search   : 23,177 result states; 23,178 terminal tests
+h_alphabeta_search :  3,838 result states;  2,423 terminal tests
+\end{outbox}
+Cell~25 adds plain minimax and the time (Table~\ref{tab:work}).
+\begin{table*}[t]
+\centering\caption{Output of cell 25: work per algorithm on the empty board}\label{tab:work}
+\footnotesize\input{tables/cell_25_table_0}
+\end{table*}
+All three algorithms return the value $0$ (draw). Alpha-beta needs only 4.2\% of minimax's calls (a $24\times$ reduction), and the depth-6 alpha-beta with caching only 0.7\% (a $143\times$ reduction). The times (8.44\,s, 0.43\,s, 0.08\,s in the saved run) follow the same order; they depend on the machine, the call counts do not.
+
+\subsection{What does minimax think of each move? (cell 28)}
+Cell~28 defines \texttt{action\_values}, which evaluates every legal move for the mover assuming perfect play afterwards: $+1$ forced win, $0$ draw, $-1$ forced loss. Because the game is zero-sum, the value of move $a$ equals minus the value that the opponent's search returns for the resulting position. Fig.~\ref{fig:values} shows three positions.
+\begin{figure*}[t]
+\centering\includegraphics[width=0.95\textwidth]{cell_28_fig_0.png}
+\caption{Output of cell 28: minimax value of every legal move (green = forced win, grey = draw, red = forced loss) on the empty board (left), in a position where O must block column~0 (middle) and in a position where X can win now (right).}\label{fig:values}
+\end{figure*}
+\textbf{Empty board.} Every first move has value $0$: no opening wins or loses by force. \textbf{Middle position} (X at $(0,0),(0,1)$, O at $(1,0)$, O to move). X threatens to complete column~0 at $(0,2)$, yet \emph{every} move for O is red ($-1$): even blocking at $(0,2)$ loses, because X replies $(1,1)$ and creates two threats at once. The position is lost for O, so the search values all moves equally. \textbf{Right position} (X at $(0,0),(0,1)$, O at $(1,1),(2,2)$, X to move). Three moves win by force: the immediate win $(0,2)$ and the two top squares $(1,0)$ and $(2,0)$, which create a double threat; $(1,2)$ draws and $(2,1)$ loses.
+
+\subsection{Correctness: minimax equals alpha-beta (cell 31)}
+Alpha-beta is \emph{defined} to return the same value as minimax, so it provides an independent test of the graded code. Cell~31 draws random positions with 2 to 7 moves already played (15 per length, skipping terminal ones) and compares the two values:
+\begin{outbox}
+checked 80 random positions, mismatches: 0
+\end{outbox}
+The returned \emph{move} may differ when several moves tie, so only values are compared.
+
+\subsection{Proof by exhaustion: a perfect player never loses (cell 33)}
+Playing against a random opponent only samples games. Cell~33 checks \emph{every} opponent: the perfect player follows its strategy and the opponent tries every legal reply at every turn, so all reachable games are enumerated. The worst result over all of them must be at least 0 (Table~\ref{tab:never}).
+\begin{table}[t]
+\centering\caption{Output of cell 33: exhaustive never-loses check}\label{tab:never}
+\scriptsize\input{tables/cell_33_table_0}
+\end{table}
+For both algorithms, 188 complete games are examined when the perfect player is X and 733 when it is O, the worst result is $0$ and \texttt{never\_loses} is \texttt{True}. This confirms Theorem~1 computationally and, importantly, shows that the graded \texttt{min\_value} is correct on every line of play, not only on sampled ones.
+
+\subsection{How deep must a good player look? (cells 36--37)}
+\texttt{h\_alphabeta\_search} with $h\equiv0$ recognises only wins and losses inside its horizon. Cell~36 plays 100 games against the random player (50 as X, 50 as O) for each cutoff $d=0,\dots,8$ (Table~\ref{tab:depth}, Fig.~\ref{fig:depth}).
+\begin{table}[t]
+\centering\caption{Output of cell 36: depth-limited alpha-beta vs random}\label{tab:depth}
+\scriptsize\input{tables/cell_36_table_0}
+\end{table}
+\begin{figure}[t]
+\centering\includegraphics[width=\columnwidth]{cell_37_fig_0.png}
+\caption{Output of cell 37: win rate and non-loss rate versus cutoff depth.}\label{fig:depth}
+\end{figure}
+\textbf{Observations.} (i) At $d=0$ the player cannot see even an immediate win and is about as good as random (46 wins, 51 losses). (ii) At $d=1$ it takes immediate wins and the non-loss rate jumps to 0.93. (iii) At $d=2$--$4$ it still loses 12--19 games; losses that arise from double threats lie beyond such a short horizon, and the win rate even dips at $d=4$ (0.62), which we attribute to a search that can react to immediate threats but cannot see forks coming (we did not isolate this cause experimentally). (iv) From $d=5$ on there are \emph{zero} losses (non-loss rate 1.00) and the win rate rises towards 0.93 at $d=8$. The numbers are from 100 games per row with different seeds, so fluctuations of a few points between neighbouring depths (for example 0.82 at $d=5$ versus 0.85 at $d=7$) are sampling noise, while the disappearance of losses at $d\ge5$ is systematic.
+
+%==============================================================
+\section{Monte Carlo Tree Search}\label{sec:mcts}
+\subsection{Implementation (cell 40)}
+\texttt{MCT\_Node} stores \texttt{parent}, \texttt{state}, $U$, $N$ and a dictionary \texttt{children} mapping child nodes to actions. \texttt{ucb(n, C=1.4)} implements Eq.~(1). Inside \texttt{monte\_carlo\_tree\_search} the four phases are implemented as nested functions:
+\begin{itemize}[leftmargin=*,itemsep=0pt,topsep=2pt]
+\item \texttt{select(n)} recursively follows \texttt{max(n.children, key=ucb)} until a node without children.
+\item \texttt{expand(n)} creates one child per legal action unless $n$ is terminal or already expanded, then returns \texttt{select(n)}, i.e.\ one of the new children (all have $\mathrm{UCB}=\infty$).
+\item \texttt{simulate(game, state)} plays uniformly random moves to the end and returns \texttt{-utility} for the player to move at \texttt{state}.
+\item \texttt{backprop(n, u)} adds \texttt{u} to \texttt{n.U} if $u>0$, increments \texttt{n.N}, and recurses to the parent with \texttt{-u}.
+\end{itemize}
+
+\subsection{The graded lines}
+\begin{lstlisting}
+for _ in range(N):
+    leaf = select(root)
+    child = expand(leaf)                     # graded (10)
+    result = simulate(game, child.state)
+    backprop(child, result)                  # graded (10)
+max_state = max(root.children, key=ucb)
+return root.children.get(max_state)
+\end{lstlisting}
+\textbf{Why \texttt{child = expand(leaf)}.} \texttt{expand} adds the children of the selected leaf and returns one to simulate from. The next line reads \texttt{child.state}, so the variable must be named \texttt{child}. \textbf{Why \texttt{backprop(child, result)}.} \texttt{simulate} returns the result for the player who moved into \texttt{child}; \texttt{backprop} adds it to \texttt{child} and walks up, flipping the sign at every level. Passing \texttt{child} (not \texttt{leaf}) is essential: if the leaf was expanded, the simulation started at the child and the child must receive the first update.
+
+\subsection{Sign convention, worked example}
+Suppose X moved into node $c$ and a random playout from $c$ ends with an O win. \texttt{simulate} returns $-v$ where $v$ is the utility for the player to move at $c$ (O): $v=+1$, so the result is $-1$. \texttt{backprop} gives $c$ no credit ($u\le0$), increments $N(c)$, and passes $+1$ to $c$'s parent (the node where O moved into), which receives credit $U{+}{=}1$ and passes $-1$ upward again. Thus every node's $U/N$ is the success rate of the player who moved into it, which is exactly what the parent maximises when it selects among its children.
+
+\subsection{Playing games (cells 43, 44)}
+Cell~43 pits MCTS (X, 1000 simulations per move) against the random player; in the saved run MCTS completed the bottom row and won (\texttt{1}). Cell~44 pits MCTS (X) against depth-6 alpha-beta (O); the game ended in a draw (\texttt{0}) with the final position
+\begin{outbox}
+X O X
+O O X
+X X O
+\end{outbox}
+These single games are anecdotes: MCTS is random, and the unseeded games of cells 17, 43 and 44 differ from run to run. The tournaments of the next section use fixed seeds and many games.
+
+%==============================================================
+\section{Analysis of MCTS}\label{sec:mctsana}
+\subsection{Tournaments (cell 46)}
+Cell~46 plays the provided MCTS against three opponents; each match gives the first player $n$ games as X and $n$ games as O (Table~\ref{tab:tour}).
+\begin{table*}[t]
+\centering\caption{Output of cell 46: tournament results from the first player's (MCTS) point of view}\label{tab:tour}
+\scriptsize\input{tables/cell_46_table_0}
+\end{table*}
+\begin{itemize}[leftmargin=*,itemsep=1pt,topsep=2pt]
+\item \textbf{vs random:} 46 wins, 1 draw, 3 losses of 50 (win rate 0.92). MCTS is strong but not flawless against a random player.
+\item \textbf{vs perfect alpha-beta:} 0 wins (guaranteed: the game is a draw), 6 draws and 14 losses. As X it draws 6 and loses 4; as O it loses all 10 games.
+\item \textbf{vs itself:} 11 wins, 0 draws, 9 losses. As X the first player wins 10/10 and as O only 1/10: the mirror match is decided in favour of the side that moves first, and there are no draws at all. Two perfect players would draw every game, so this already indicates imperfect play.
+\end{itemize}
+
+\subsection{What does MCTS see? (cell 49)}
+\texttt{mcts\_tree} (analysis only) is the same search but returns the root so the tree can be inspected. Fig.~\ref{fig:visits} shows how many of the 1000 simulations were spent on each legal move in the three positions of Fig.~\ref{fig:values}.
+\begin{figure*}[t]
+\centering\includegraphics[width=0.95\textwidth]{cell_49_fig_0.png}
+\caption{Output of cell 49: number of simulations (out of 1000) per legal move.}\label{fig:visits}
+\end{figure*}
+\textbf{Empty board:} visits range from 63 to 170, with the centre (159) and the bottom-left corner (170) most visited, consistent with no opening being clearly best (all first moves have value 0 in Fig.~\ref{fig:values}) while the search still prefers some squares. \textbf{Lost position (middle):} visits are spread over all moves (110 to 218), because every move loses and MCTS has no clearly best option. \textbf{Winning position (right):} the immediate win $(0,2)$ collects 610 of the 1000 simulations, far more than any other move (the others get 22 to 187), so MCTS concentrates its effort on the most promising move. Comparing Fig.~\ref{fig:visits} with Fig.~\ref{fig:values} shows that the visit counts are correlated with, but not identical to, the exact minimax values: in the right-hand position the other forced win $(1,0)$ receives only 136 visits and $(2,0)$ 187.
+
+\subsection{More simulations, stronger play (cells 52--53)}
+Cell~52 varies $N\in\{2,10,30,100,300,1000\}$ and measures 40 games against random (Table~\ref{tab:sims}, Fig.~\ref{fig:sims}).
+\begin{table*}[t]
+\centering\caption{Output of cell 52: MCTS versus random for different simulation budgets}\label{tab:sims}
+\scriptsize\input{tables/cell_52_table_0}
+\end{table*}
+\begin{figure}[t]
+\centering\includegraphics[width=\columnwidth]{cell_53_fig_0.png}
+\caption{Output of cell 53: strength versus simulation budget (log scale).}\label{fig:sims}
+\end{figure}
+The win rate rises from 0.525 at $N=2$ to 0.90 at $N=300$; with so few simulations the tree is almost empty and play is close to random. The value at $N=1000$ (0.825) is lower than at $N=300$ (0.90); with 40 games the standard error of a win rate near 0.85 is about $\sqrt{0.85\cdot0.15/40}\approx0.056$, so this 0.075 difference is within roughly 1.3 standard errors and should be read as noise, not as evidence that more simulations hurt.
+
+\subsection{Why does the provided MCTS sometimes lose? (cells 55, 53)}\label{sec:variants}
+Table~\ref{tab:tour} shows losses a strong player should avoid. Two details of the provided scaffolding cause this; neither involves the graded lines, and the graded function is not changed (we only measure alternatives in separate analysis code).
+\begin{enumerate}[leftmargin=*,itemsep=1pt,topsep=2pt]
+\item \textbf{Draws are scored like losses.} In \texttt{backprop} only $u>0$ adds to $U$; the line \texttt{n.U += 0.5} for $u=0$ is commented out. A draw therefore looks as bad as a loss, and MCTS gambles for a win even when a draw is the best achievable result.
+\item \textbf{The move played is the child with the highest UCB.} UCB still contains the exploration bonus, so a rarely visited, noisy child can win the comparison. The usual alternative is to play the \emph{most visited} child.
+\end{enumerate}
+Cell~55 tests all four combinations with $N=1000$ against the perfect player (8 games per colour) and the random player (20 per colour) (Table~\ref{tab:var}).
+\begin{table*}[t]
+\centering\caption{Output of cell 55: effect of the draw credit and of the final-move rule}\label{tab:var}
+\scriptsize\input{tables/cell_55_table_0}
+\end{table*}
+Against the perfect player the provided configuration scores 0/6/10 (wins/draws/losses). Playing the most visited child alone gives 0/14/2; crediting draws with 0.5 alone gives 0/10/6; both changes together give \textbf{0/16/0}, i.e.\ a draw in every game, and also the best results against random (36/4/0). This explains the losses in Table~\ref{tab:tour}: they are properties of the scaffolding's choices, not errors in \texttt{expand} or \texttt{backprop}.
+
+%==============================================================
+\section{Self-Tests and Summary}\label{sec:selftests}
+Cell~58 runs six checks: (1) the empty board has value 0 for minimax and alpha-beta; (2) the two agree on 40 fresh random positions; (3) minimax never loses as X or as O; (4) MCTS returns legal moves in several positions; (5) the provided MCTS never beats the perfect player and beats random most of the time; (6) the improved variant holds the perfect player to draws. The printed output is
+\begin{outbox}
+OK 1: value of the empty board is 0 (draw) ...
+OK 2: minimax == alpha-beta on 40 fresh random positions
+OK 3: minimax never loses, as X or as O, ...
+OK 4: monte_carlo_tree_search returns legal moves
+   provided MCTS vs perfect: W/D/L = 0 7 9
+   provided MCTS vs random : W/D/L = 34 2 4
+OK 5: provided MCTS beats the random player most of the time
+   improved MCTS vs perfect: W/D/L = 0 16 0
+OK 6: improved MCTS (draw=0.5, most visited) ...
+
+All checks passed.
+\end{outbox}
+The figures in test~5 (0/7/9 against perfect, 34/2/4 against random) are from 16 and 40 games with a different seed than the tournaments, so they differ slightly from Table~\ref{tab:tour} but tell the same story. Table~\ref{tab:summary} compares the methods.
+\begin{table*}[t]
+\centering\caption{Summary of the algorithms}\label{tab:summary}
+\footnotesize
+\begin{tabular}{@{}lp{3.2cm}p{5cm}p{5.2cm}@{}}
+\toprule
+\textbf{Algorithm} & \textbf{Needs} & \textbf{Result} & \textbf{Cost (measured)}\\\midrule
+Minimax & full game tree & exactly optimal, never loses & 549,945 \texttt{result} calls\\
+Alpha-beta & full tree, pruning & same value as minimax & 23,177 calls (4.2\%)\\
+Depth-limited alpha-beta & cutoff, heuristic & loss-free from depth 5 vs random & 3,838 calls (0.7\%)\\
+MCTS (provided) & random playouts only & beats random (46/1/3 of 50); loses to perfect (0/6/14) & $N$ playouts per move\\
+MCTS (draw 0.5, most visited) & same & draws a perfect player (0/16/0) & $N$ playouts per move\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+%==============================================================
+\section{Discussion}\label{sec:disc}
+\subsection{Exact versus sampled search}
+Minimax and alpha-beta are exact but need the whole tree (or a heuristic and a horizon). MCTS needs no heuristic and no tree enumeration, and its effort adapts to the position (Fig.~\ref{fig:visits}), which is why it scales to games such as Go~\cite{silver}; the price is approximate play. In a game as small as tic-tac-toe the exact methods are clearly preferable, and the measured gap between MCTS and perfect play is the cost of sampling.
+
+\subsection{Reliability and randomness}
+The minimax, alpha-beta and exhaustive results (Tables~\ref{tab:work}, \ref{tab:never}) are deterministic. The depth, tournament, budget and variant tables use fixed seeds but random playouts, so they are reproducible only for the same Python version and random sequence; the saved outputs were produced by a local Python~3.13 installation. The individual games printed in cells 17, 43 and 44 involve a random player or MCTS, are unseeded, and change on every run; the games of cells 19 and 22 involve only deterministic searches. Wall-clock times depend on the machine. The work counts are exactly reproducible on the same Python version; they may change slightly across versions because of the iteration order of Python sets (\texttt{actions} returns a set).
+
+\subsection{Limitations}
+(i) Samples of 20--100 games give wide confidence intervals; differences of a few points (such as $N=300$ versus $N=1000$) are not significant. (ii) $C=1.4$ was kept as provided and not tuned. (iii) The heuristic is $h\equiv0$, so the depth analysis measures pure lookahead. (iv) The variant analysis changes the scaffolding only in analysis code; the graded function remains as provided.
+
+\subsection{Possible extensions}
+Move ordering for alpha-beta, an evaluation function counting open lines, transposition-aware MCTS, tuning $C$, and larger boards or $k$-in-a-row variants (the \texttt{TicTacToe} class already supports other sizes) are natural next steps.
+
+%==============================================================
+\section{Conclusion}\label{sec:concl}
+The three graded pieces are implemented as required: the \texttt{min\_value} loop body, \texttt{child = expand(leaf)} and \texttt{backprop(child, result)}. Minimax and alpha-beta agree on all tested positions and never lose against any opponent; alpha-beta needs 4.2\% and the depth-limited variant 0.7\% of minimax's work. MCTS beats a random player in 46 of 50 games and improves with the number of simulations, but the provided scaffolding loses to a perfect player because it scores draws as losses and plays the highest-UCB child; changing both makes MCTS draw all 16 games against a perfect player. All outputs of the notebook are reproduced above and all code is listed in the appendices.
+
+%==============================================================
+\begin{thebibliography}{9}
+\bibitem{russell} S.~Russell and P.~Norvig, \emph{Artificial Intelligence: A Modern Approach}, 4th ed.\ Pearson, 2021.
+\bibitem{knuth} D.~E. Knuth and R.~W. Moore, ``An analysis of alpha-beta pruning,'' \emph{Artif.\ Intell.}, vol.~6, no.~4, pp.~293--326, 1975.
+\bibitem{kocsis} L.~Kocsis and C.~Szepesv\'ari, ``Bandit based Monte-Carlo planning,'' in \emph{Proc.\ ECML}, LNCS 4212, 2006, pp.~282--293.
+\bibitem{auer} P.~Auer, N.~Cesa-Bianchi and P.~Fischer, ``Finite-time analysis of the multiarmed bandit problem,'' \emph{Mach.\ Learn.}, vol.~47, pp.~235--256, 2002.
+\bibitem{browne} C.~B. Browne \emph{et al.}, ``A survey of Monte Carlo tree search methods,'' \emph{IEEE Trans.\ Comput.\ Intell.\ AI Games}, vol.~4, no.~1, pp.~1--43, 2012.
+\bibitem{silver} D.~Silver \emph{et al.}, ``Mastering the game of Go with deep neural networks and tree search,'' \emph{Nature}, vol.~529, pp.~484--489, 2016.
+\end{thebibliography}
+
+%==============================================================
+\clearpage
+\appendices
+\section{Cell Inventory}
+\begin{table*}[t]
+\centering\caption{Every code cell of \texttt{Games\_and\_Monte\_Carlo\_Tree\_Search\_Debnath.ipynb} and its role. Code files: \texttt{outputs/code/cell\_NN.py}.}
+\scriptsize
+\begin{tabular}{@{}rp{9.3cm}p{5.4cm}@{}}
+\toprule
+\textbf{Cell} & \textbf{Purpose} & \textbf{Output}\\\midrule
+2 & imports & none\\
+4 & \texttt{Game}, \texttt{play\_game} & none\\
+6 & \texttt{Board} & none\\
+7 & \texttt{TicTacToe}, \texttt{k\_in\_row} & none\\
+9 & rule sanity check & board, utilities, empty squares\\
+12 & \textbf{\texttt{minimax\_search}} (graded \texttt{min\_value}), \texttt{alphabeta\_search} & none\\
+15 & \texttt{random\_player}, \texttt{player} & none\\
+17 & alpha-beta (X) vs random (O) & game log, \texttt{1}\\
+19 & alpha-beta (X) vs minimax (O) & game log, \texttt{0}\\
+21 & \texttt{cutoff\_depth}, \texttt{cache1}, \texttt{h\_alphabeta\_search} & none\\
+22 & depth-limited vs depth-limited & game log, \texttt{0}\\
+23 & \texttt{CountCalls}, \texttt{report} & counts for alpha-beta variants\\
+25 & \texttt{count\_work} for three algorithms & Table~\ref{tab:work}\\
+28 & \texttt{action\_values}, board drawing & Fig.~\ref{fig:values}\\
+31 & random positions: minimax vs alpha-beta & 80 positions, 0 mismatches\\
+33 & \texttt{cached\_player}, \texttt{worst\_case} & Table~\ref{tab:never}\\
+36 & \texttt{play\_match}, \texttt{head\_to\_head}, depth study & Table~\ref{tab:depth}\\
+37 & plot of depth study & Fig.~\ref{fig:depth}\\
+40 & \texttt{MCT\_Node}, \texttt{ucb}, \textbf{\texttt{monte\_carlo\_tree\_search}} (graded) & none\\
+43 & MCTS (X) vs random (O) & game log, \texttt{1}\\
+44 & MCTS (X) vs depth-6 alpha-beta (O) & game log, \texttt{0}\\
+46 & tournaments & Table~\ref{tab:tour}\\
+49 & \texttt{mcts\_tree}, visit counts & Fig.~\ref{fig:visits}\\
+52 & simulation-budget study & Table~\ref{tab:sims}\\
+53 & plot of budget study & Fig.~\ref{fig:sims}\\
+55 & MCTS variants (draw credit, final move) & Table~\ref{tab:var}\\
+58 & six self-tests & ``All checks passed''\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\section{Complete Code Listings}
+Listings of every code cell, exactly as saved in the executed notebook.
+\foreach@@LISTINGS@@
+
+\section{Complete Text Outputs}
+Verbatim text printed by the notebook (tables are shown in the body; their plain-text form is included here as well).
+@@OUTPUTS@@
